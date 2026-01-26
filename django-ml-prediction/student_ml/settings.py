@@ -135,5 +135,5 @@ STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Model storage configuration
-MODEL_STORAGE_DIR = os.environ.get('MODEL_STORAGE_DIR', BASE_DIR / 'performance')
+MODEL_STORAGE_DIR = os.environ.get('MODEL_STORAGE_DIR') or os.path.join(BASE_DIR, 'performance')
 MODEL_FILE_PATH = os.path.join(MODEL_STORAGE_DIR, 'model.pkl')
