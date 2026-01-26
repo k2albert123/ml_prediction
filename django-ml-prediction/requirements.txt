@@ -1,0 +1,8 @@
+Django==4.2.27
+djangorestframework
+psycopg2-binary
+pandas
+scikit-learn
+joblib
+numpy
+python-dotenv
