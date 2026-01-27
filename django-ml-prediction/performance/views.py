@@ -46,13 +46,15 @@ def predict_performance(request):
     except (ValueError, TypeError):
         return Response({'error': 'Invalid input data type'}, status=400)
 
-    features = np.array([[
+    import pandas as pd
+    features = pd.DataFrame([[
         hours_studied,
         previous_scores,
         1 if data.get('extracurricular') else 0,
         sleep_hours,
         sample_papers,
-    ]])
+    ]], columns=['Hours Studied', 'Previous Scores', 'Extracurricular Activities', 'Sleep Hours', 'Sample Question Papers Practiced'])
+    
     prediction = model.predict(features)[0]
     
     # Analytical Analysis & Feedback Generation
