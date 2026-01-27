@@ -37,21 +37,22 @@ document.getElementById('predictionForm').addEventListener('submit', async funct
             const performanceIndex = data.predicted_performance_index;
             document.getElementById('resultValue').textContent = performanceIndex;
             
-            // Generate performance message
-            let message = '';
-            if (performanceIndex >= 90) {
-                message = '🌟 Excellent! Outstanding performance expected.';
-            } else if (performanceIndex >= 80) {
-                message = '⭐ Great! Strong performance expected.';
-            } else if (performanceIndex >= 70) {
-                message = '✓ Good! Solid performance expected.';
-            } else if (performanceIndex >= 60) {
-                message = '→ Fair! Average performance expected.';
+            // Use analytical feedback from server
+            const message = data.feedback_message;
+            const status = data.status;
+            
+            const resultMsgElement = document.getElementById('resultMessage');
+            resultMsgElement.textContent = message;
+            
+            // Apply status-based styling
+            if (status === 'warning') {
+                resultMsgElement.style.borderLeft = '4px solid #ffcc00';
+                resultMsgElement.style.background = 'rgba(255, 204, 0, 0.1)';
             } else {
-                message = '⚠️ Needs Improvement. More effort required.';
+                resultMsgElement.style.borderLeft = '4px solid white';
+                resultMsgElement.style.background = 'rgba(255, 255, 255, 0.1)';
             }
             
-            document.getElementById('resultMessage').textContent = message;
             document.getElementById('resultSection').style.display = 'block';
         } else {
             // Display error

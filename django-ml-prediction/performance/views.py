@@ -54,6 +54,38 @@ def predict_performance(request):
         sample_papers,
     ]])
     prediction = model.predict(features)[0]
+    
+    # Analytical Analysis & Feedback Generation
+    avg_daily_study = hours_studied / 7
+    total_dedicated_daily = avg_daily_study + sleep_hours
+    
+    feedback_message = ""
+    status = "success"
+    
+    # Logic to generate analysis-based response
+    if total_dedicated_daily > 24:
+        status = "warning"
+        feedback_message = "⏳ Time Paradox: Your claimed study and sleep hours exceed 24 hours in a day! Please provide realistic data."
+    elif sleep_hours < 4:
+        status = "warning"
+        feedback_message = "🚨 Critical Sleep Deprivation: This level of sleep is dangerous for your health and academic focus."
+    elif avg_daily_study > 14 and sleep_hours < 6:
+        status = "warning"
+        feedback_message = "🔥 Burnout Alert: High study hours with low sleep is a recipe for exhaustion. Balance is key!"
+    elif prediction >= 90:
+        feedback_message = "🌟 Excellent! You are on track for outstanding performance."
+    elif prediction >= 75:
+        feedback_message = "⭐ Great! Your current habits suggest strong performance."
+    elif prediction >= 60:
+        feedback_message = "✓ Good! You have a solid foundation, but there is room to grow."
+    elif prediction >= 40:
+        feedback_message = "→ Fair. Consider increasing your study hours or practice papers."
+    else:
+        status = "warning"
+        feedback_message = "⚠️ Warning: Low performance predicted. We recommend focusing on regular study and better sleep."
+
     return Response({
-        'predicted_performance_index': round(float(prediction), 2)
+        'predicted_performance_index': round(float(prediction), 2),
+        'feedback_message': feedback_message,
+        'status': status
     })
