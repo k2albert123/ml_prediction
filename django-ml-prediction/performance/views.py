@@ -5,14 +5,69 @@ from rest_framework.response import Response
 from django.conf import settings
 from django.shortcuts import render
 import os
+import threading
 
 # Load model from configured path
 model_path = settings.MODEL_FILE_PATH
+model_lock = threading.Lock()
+
+def load_model():
+    """Load or reload the model from disk"""
+    global model
+    if os.path.exists(model_path):
+        with model_lock:
+            model = joblib.load(model_path)
+        return True
+    return False
+
 if os.path.exists(model_path):
     model = joblib.load(model_path)
 else:
     model = None
     print(f"Warning: Model file not found at {model_path}")
+
+# Counter for new inputs since last training
+RETRAIN_THRESHOLD = 10
+counter_file = os.path.join(os.path.dirname(__file__), 'input_counter.txt')
+
+def get_input_count():
+    """Get current input count"""
+    if os.path.exists(counter_file):
+        with open(counter_file, 'r') as f:
+            return int(f.read().strip() or 0)
+    return 0
+
+def increment_input_count():
+    """Increment and return new count"""
+    count = get_input_count() + 1
+    with open(counter_file, 'w') as f:
+        f.write(str(count))
+    return count
+
+def reset_input_count():
+    """Reset counter after retraining"""
+    with open(counter_file, 'w') as f:
+        f.write('0')
+
+def save_to_dataset(hours_studied, previous_scores, extracurricular, sleep_hours, sample_papers, performance_index):
+    """Append new data to dataset.csv"""
+    dataset_path = os.path.join(os.path.dirname(__file__), 'dataset.csv')
+    extracurricular_str = 'Yes' if extracurricular else 'No'
+    new_row = f"{hours_studied},{previous_scores},{extracurricular_str},{sleep_hours},{sample_papers},{performance_index}\n"
+    
+    with open(dataset_path, 'a') as f:
+        f.write(new_row)
+
+def retrain_model_background():
+    """Retrain the model in a background thread"""
+    from performance.train_model import train
+    try:
+        train()
+        load_model()
+        reset_input_count()
+        print("✅ Model retrained successfully with new data!")
+    except Exception as e:
+        print(f"❌ Retraining failed: {e}")
 
 def index(request):
     """Render the main HTML interface"""
@@ -20,6 +75,7 @@ def index(request):
 
 @api_view(['POST'])
 def predict_performance(request):
+    global model
     if model is None:
         return Response({
             'error': 'Model not available. Please train the model first.'
@@ -47,18 +103,14 @@ def predict_performance(request):
         return Response({'error': 'Invalid input data type'}, status=400)
 
     # ============================================
-    # INTELLIGENT BIAS DETECTION & AUTO-CORRECTION
+    # INTELLIGENT BIAS DETECTION
     # ============================================
     
-    # Calculate physical limits
-    weekly_sleep_hours = sleep_hours * 7  # Total sleep per week
-    remaining_awake_hours = 168 - weekly_sleep_hours  # Hours available for everything else
-    
-    # A student needs ~2-3 hours/day for eating, hygiene, commute, etc.
-    minimum_daily_life_hours = 2 * 7  # 14 hours per week
+    weekly_sleep_hours = sleep_hours * 7
+    remaining_awake_hours = 168 - weekly_sleep_hours
+    minimum_daily_life_hours = 2 * 7
     max_realistic_study_hours = remaining_awake_hours - minimum_daily_life_hours
     
-    # Check if study hours exceed what's physically possible
     if hours_studied > remaining_awake_hours:
         return Response({
             'error': (
@@ -68,19 +120,37 @@ def predict_performance(request):
             )
         }, status=400)
     
-    # Check for borderline unrealistic (studying all waking hours)
     is_unrealistic = hours_studied > max_realistic_study_hours
     
     import pandas as pd
+    extracurricular = 1 if data.get('extracurricular') else 0
     features = pd.DataFrame([[
         hours_studied,
         previous_scores,
-        1 if data.get('extracurricular') else 0,
+        extracurricular,
         sleep_hours,
         sample_papers,
     ]], columns=['Hours Studied', 'Previous Scores', 'Extracurricular Activities', 'Sleep Hours', 'Sample Question Papers Practiced'])
     
-    prediction = model.predict(features)[0]
+    with model_lock:
+        prediction = model.predict(features)[0]
+    
+    # ============================================
+    # SAVE TO DATASET & TRIGGER RETRAINING
+    # ============================================
+    
+    # Only save realistic inputs
+    if not is_unrealistic:
+        save_to_dataset(
+            hours_studied, previous_scores, extracurricular,
+            sleep_hours, sample_papers, round(prediction, 2)
+        )
+        
+        new_count = increment_input_count()
+        if new_count >= RETRAIN_THRESHOLD:
+            # Retrain in background to not block response
+            thread = threading.Thread(target=retrain_model_background)
+            thread.start()
     
     # ============================================
     # ANALYTICAL FEEDBACK GENERATION
@@ -89,21 +159,18 @@ def predict_performance(request):
     feedback_message = ""
     status = "success"
     
-    # Priority 1: Handle unrealistic (but technically possible) inputs
     if is_unrealistic:
         status = "warning"
         feedback_message = (
             f"⚠️ Unrealistic Schedule: Studying {hours_studied:.0f}h/week with {sleep_hours:.0f}h sleep "
             f"leaves almost no time for eating, commuting, or rest. Prediction may be optimistic."
         )
-    # Priority 2: Health warnings
     elif sleep_hours < 5:
         status = "warning"
         feedback_message = "🚨 Critical Sleep Deprivation: Less than 5 hours of sleep severely impacts academic performance and health."
     elif hours_studied / 7 > 10 and sleep_hours < 6:
         status = "warning"
         feedback_message = "🔥 Burnout Risk: High study intensity with low sleep is unsustainable. Consider a balanced schedule."
-    # Priority 3: Performance-based feedback
     elif prediction >= 90:
         feedback_message = "🌟 Excellent! You are on track for outstanding performance."
     elif prediction >= 75:
