@@ -90,12 +90,12 @@ def predict_performance(request):
         sleep_hours = float(data.get('sleep_hours', 0))
         sample_papers = float(data.get('sample_papers', 0))
         
-        if not (0 <= hours_studied <= 168):
-            return Response({'error': 'Hours studied must be between 0 and 168'}, status=400)
+        if not (0 <= hours_studied <= 24):
+            return Response({'error': 'Hours studied must be between 0 and 24'}, status=400)
         if not (0 <= previous_scores <= 100):
             return Response({'error': 'Previous scores must be between 0 and 100'}, status=400)
-        if not (0 <= sleep_hours <= 12):
-            return Response({'error': 'Sleep hours must be between 0 and 12'}, status=400)
+        if not (0 <= sleep_hours <= 24):
+            return Response({'error': 'Sleep hours must be between 0 and 24'}, status=400)
         if not (0 <= sample_papers <= 100):
             return Response({'error': 'Sample papers must be between 0 and 100'}, status=400)
             
@@ -106,21 +106,23 @@ def predict_performance(request):
     # INTELLIGENT BIAS DETECTION
     # ============================================
     
-    weekly_sleep_hours = sleep_hours * 7
-    remaining_awake_hours = 168 - weekly_sleep_hours
-    minimum_daily_life_hours = 2 * 7
-    max_realistic_study_hours = remaining_awake_hours - minimum_daily_life_hours
+    # Calculate physical limits (daily basis)
+    total_dedicated_hours = hours_studied + sleep_hours
     
-    if hours_studied > remaining_awake_hours:
+    # A student needs ~2 hours/day for eating, hygiene, etc.
+    minimum_life_hours = 2
+    max_realistic_total = 24 - minimum_life_hours # 22 hours
+    
+    if total_dedicated_hours > 24:
         return Response({
             'error': (
-                f"Impossible Input: You claimed {hours_studied:.0f} study hours/week "
-                f"but with {sleep_hours:.0f}h sleep/night, you only have {remaining_awake_hours:.0f} "
-                f"waking hours. Please provide realistic data."
+                f"Impossible Input: Between studying ({hours_studied:.1f}h) and "
+                f"sleeping ({sleep_hours:.1f}h), you've claimed {total_dedicated_hours:.1f} hours "
+                f"in a single day. Please provide realistic data."
             )
         }, status=400)
     
-    is_unrealistic = hours_studied > max_realistic_study_hours
+    is_unrealistic = total_dedicated_hours > max_realistic_total
     
     import pandas as pd
     extracurricular = 1 if data.get('extracurricular') else 0
@@ -162,15 +164,15 @@ def predict_performance(request):
     if is_unrealistic:
         status = "warning"
         feedback_message = (
-            f"⚠️ Unrealistic Schedule: Studying {hours_studied:.0f}h/week with {sleep_hours:.0f}h sleep "
-            f"leaves almost no time for eating, commuting, or rest. Prediction may be optimistic."
+            f"⚠️ Unrealistic Schedule: Dedicating {total_dedicated_hours:.1f}h/day to study and sleep "
+            f"leaves less than 2 hours for eating, resting, or commuting. Prediction may be optimistic."
         )
     elif sleep_hours < 5:
         status = "warning"
         feedback_message = "🚨 Critical Sleep Deprivation: Less than 5 hours of sleep severely impacts academic performance and health."
-    elif hours_studied / 7 > 10 and sleep_hours < 6:
+    elif hours_studied > 12 and sleep_hours < 6:
         status = "warning"
-        feedback_message = "🔥 Burnout Risk: High study intensity with low sleep is unsustainable. Consider a balanced schedule."
+        feedback_message = "🔥 Burnout Risk: Extremely high study hours with low sleep is unsustainable. Balance is key!"
     elif prediction >= 90:
         feedback_message = "🌟 Excellent! You are on track for outstanding performance."
     elif prediction >= 75:
