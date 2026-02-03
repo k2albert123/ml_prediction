@@ -34,18 +34,43 @@ def predict_performance(request):
         sleep_hours = float(data.get('sleep_hours', 0))
         sample_papers = float(data.get('sample_papers', 0))
         
-        if not (0 <= hours_studied <= 100):
-            return Response({'error': 'Hours studied must be between 0 and 100'}, status=400)
+        if not (0 <= hours_studied <= 168):
+            return Response({'error': 'Hours studied must be between 0 and 168'}, status=400)
         if not (0 <= previous_scores <= 100):
             return Response({'error': 'Previous scores must be between 0 and 100'}, status=400)
         if not (0 <= sleep_hours <= 12):
             return Response({'error': 'Sleep hours must be between 0 and 12'}, status=400)
-        if not (0 <= sample_papers <= 10):
-            return Response({'error': 'Sample papers must be between 0 and 10'}, status=400)
+        if not (0 <= sample_papers <= 100):
+            return Response({'error': 'Sample papers must be between 0 and 100'}, status=400)
             
     except (ValueError, TypeError):
         return Response({'error': 'Invalid input data type'}, status=400)
 
+    # ============================================
+    # INTELLIGENT BIAS DETECTION & AUTO-CORRECTION
+    # ============================================
+    
+    # Calculate physical limits
+    weekly_sleep_hours = sleep_hours * 7  # Total sleep per week
+    remaining_awake_hours = 168 - weekly_sleep_hours  # Hours available for everything else
+    
+    # A student needs ~2-3 hours/day for eating, hygiene, commute, etc.
+    minimum_daily_life_hours = 2 * 7  # 14 hours per week
+    max_realistic_study_hours = remaining_awake_hours - minimum_daily_life_hours
+    
+    # Check if study hours exceed what's physically possible
+    if hours_studied > remaining_awake_hours:
+        return Response({
+            'error': (
+                f"Impossible Input: You claimed {hours_studied:.0f} study hours/week "
+                f"but with {sleep_hours:.0f}h sleep/night, you only have {remaining_awake_hours:.0f} "
+                f"waking hours. Please provide realistic data."
+            )
+        }, status=400)
+    
+    # Check for borderline unrealistic (studying all waking hours)
+    is_unrealistic = hours_studied > max_realistic_study_hours
+    
     import pandas as pd
     features = pd.DataFrame([[
         hours_studied,
@@ -57,23 +82,28 @@ def predict_performance(request):
     
     prediction = model.predict(features)[0]
     
-    # Analytical Analysis & Feedback Generation
-    avg_daily_study = hours_studied / 7
-    total_dedicated_daily = avg_daily_study + sleep_hours
+    # ============================================
+    # ANALYTICAL FEEDBACK GENERATION
+    # ============================================
     
     feedback_message = ""
     status = "success"
     
-    # Logic to generate analysis-based response
-    if total_dedicated_daily > 24:
+    # Priority 1: Handle unrealistic (but technically possible) inputs
+    if is_unrealistic:
         status = "warning"
-        feedback_message = "⏳ Time Paradox: Your claimed study and sleep hours exceed 24 hours in a day! Please provide realistic data."
-    elif sleep_hours < 4:
+        feedback_message = (
+            f"⚠️ Unrealistic Schedule: Studying {hours_studied:.0f}h/week with {sleep_hours:.0f}h sleep "
+            f"leaves almost no time for eating, commuting, or rest. Prediction may be optimistic."
+        )
+    # Priority 2: Health warnings
+    elif sleep_hours < 5:
         status = "warning"
-        feedback_message = "🚨 Critical Sleep Deprivation: This level of sleep is dangerous for your health and academic focus."
-    elif avg_daily_study > 14 and sleep_hours < 6:
+        feedback_message = "🚨 Critical Sleep Deprivation: Less than 5 hours of sleep severely impacts academic performance and health."
+    elif hours_studied / 7 > 10 and sleep_hours < 6:
         status = "warning"
-        feedback_message = "🔥 Burnout Alert: High study hours with low sleep is a recipe for exhaustion. Balance is key!"
+        feedback_message = "🔥 Burnout Risk: High study intensity with low sleep is unsustainable. Consider a balanced schedule."
+    # Priority 3: Performance-based feedback
     elif prediction >= 90:
         feedback_message = "🌟 Excellent! You are on track for outstanding performance."
     elif prediction >= 75:
@@ -84,7 +114,7 @@ def predict_performance(request):
         feedback_message = "→ Fair. Consider increasing your study hours or practice papers."
     else:
         status = "warning"
-        feedback_message = "⚠️ Warning: Low performance predicted. We recommend focusing on regular study and better sleep."
+        feedback_message = "⚠️ Low performance predicted. Focus on regular study and better sleep."
 
     return Response({
         'predicted_performance_index': round(float(prediction), 2),
